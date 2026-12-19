@@ -21,8 +21,9 @@
  *   +0x08 (0x400): uint32_t Moon           (月亮数, 0..999)
  *   +0x0C (0x404): uint32_t Star           (星星数, 0..999)
  *   +0x10 (0x408): uint8_t  isAllClear     (0 or 1: 隐藏下一关需求)
- *   +0x12 (0x40A): uint8_t  CurStory       (0..11: 当前故事序号)
- *   +0x13 (0x40B): uint8_t  PassedCount    (0..12: 已通关关数)
+ *   +0x11 (0x409): uint8_t  CurStory       (当前故事序号, 默认 0)
+ *   +0x12 (0x40A): uint8_t  TotalStages    (当前故事总关数, 喜羊羊勇斗怪兽固定为 8)
+ *   +0x13 (0x40B): uint8_t  PassedCount    (0..8: 已通关关数)
  */
 #define SYSINFO_SIZE        2048
 #define OFF_PET_BASE        0x3F8
@@ -30,7 +31,8 @@
 #define OFF_PET_MOON        (OFF_PET_BASE + 0x08)
 #define OFF_PET_STAR        (OFF_PET_BASE + 0x0C)
 #define OFF_PET_ALL_CLEAR   (OFF_PET_BASE + 0x10)
-#define OFF_PET_CUR_STORY   (OFF_PET_BASE + 0x12)
+#define OFF_PET_CUR_STORY   (OFF_PET_BASE + 0x11)
+#define OFF_PET_TOTAL_STAGE (OFF_PET_BASE + 0x12)
 #define OFF_PET_PASSED      (OFF_PET_BASE + 0x13)
 
 #define ID_EDIT_PATH    101
@@ -83,8 +85,8 @@ static void clamp_pet_values(T900PetValues *v) {
     if (v->moon > 999u) v->moon = 999u;
     if (v->star > 999u) v->star = 999u;
     if (v->age > 999u) v->age = 999u;
-    if (v->passed > 12u) v->passed = 12u;
-    if (v->story > 11u) v->story = 11u;
+    if (v->passed > 8u) v->passed = 8u;
+    if (v->story > 3u) v->story = 0u;
     v->all_clear = v->all_clear ? 1u : 0u;
 }
 
@@ -151,9 +153,10 @@ static bool write_pet_to_file(const wchar_t *path, const T900PetValues *in_val, 
     wr32_le(buf + OFF_PET_AGE,  v.age);
     wr32_le(buf + OFF_PET_MOON, v.moon);
     wr32_le(buf + OFF_PET_STAR, v.star);
-    buf[OFF_PET_ALL_CLEAR] = v.all_clear;
-    buf[OFF_PET_CUR_STORY] = v.story;
-    buf[OFF_PET_PASSED]    = v.passed;
+    buf[OFF_PET_ALL_CLEAR]   = v.all_clear;
+    buf[OFF_PET_CUR_STORY]   = v.story;
+    buf[OFF_PET_TOTAL_STAGE] = 8u; /* 智勇大闯关之喜羊羊勇斗怪兽共 8 个可玩关卡 */
+    buf[OFF_PET_PASSED]      = v.passed;
 
     bool wrote = false;
     wchar_t tmp_path[MAX_PATH + 8];
@@ -217,7 +220,7 @@ static void load_into_ui(HWND hwnd, bool show_error_box) {
     apply_values_to_ui(&v);
 
     wchar_t st[160];
-    _snwprintf(st, 160, L"已读取：月亮 %u | 星星 %u | 年龄 %u | 通关 %u/12",
+    _snwprintf(st, 160, L"已读取：月亮 %u | 星星 %u | 年龄 %u | 通关 %u/8",
                v.moon, v.star, v.age, v.passed);
     set_status(st);
 }
@@ -230,8 +233,8 @@ static void save_from_ui(HWND hwnd) {
     v.age       = read_edit_u32(g_hAge, 999u);
     int p_sel   = (int)SendMessageW(g_hPassed, CB_GETCURSEL, 0, 0);
     int s_sel   = (int)SendMessageW(g_hStory, CB_GETCURSEL, 0, 0);
-    v.passed    = (uint8_t)((p_sel >= 0 && p_sel <= 12) ? p_sel : 0);
-    v.story     = (uint8_t)((s_sel >= 0 && s_sel <= 11) ? s_sel : 0);
+    v.passed    = (uint8_t)((p_sel >= 0 && p_sel <= 8) ? p_sel : 0);
+    v.story     = (uint8_t)((s_sel >= 0 && s_sel <= 3) ? s_sel : 0);
     v.all_clear = (SendMessageW(g_hClear, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1u : 0u;
     apply_values_to_ui(&v);
 
@@ -251,7 +254,7 @@ static void save_from_ui(HWND hwnd) {
         L"• 月亮数：%u\n"
         L"• 星星数：%u\n"
         L"• 宠物年龄：%u\n"
-        L"• 已通关数：%u / 12（当前故事 %u）\n"
+        L"• 已通关数：%u / 8（故事序号 %u）\n"
         L"• 全部通关标志：%s\n\n"
         L"提示：若模拟器正在运行，约 0.25 秒内会自动热同步到内存（重新进入宠物/闯关界面即可刷新显示）；若未运行，下次启动时生效。",
         v.moon, v.star, v.age, v.passed, v.story, v.all_clear ? L"开启" : L"关闭");
@@ -289,13 +292,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             T900PetValues v = {0, 0, 0, 0, 0, 0};
             apply_values_to_ui(&v);
         } else if (id == ID_BTN_LV5) {
-            T900PetValues v = {25, 25, 3, 5, 5, 0};
+            T900PetValues v = {25, 25, 3, 5, 0, 0};
             apply_values_to_ui(&v);
         } else if (id == ID_BTN_ALL) {
-            T900PetValues v = {40, 40, 5, 12, 11, 1};
+            T900PetValues v = {40, 40, 5, 8, 0, 1};
             apply_values_to_ui(&v);
         } else if (id == ID_BTN_MAX) {
-            T900PetValues v = {999, 999, 99, 12, 11, 1};
+            T900PetValues v = {999, 999, 99, 8, 0, 1};
             apply_values_to_ui(&v);
         }
         return 0;
@@ -436,29 +439,29 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmd
         WS_CHILD | WS_VISIBLE | ES_NUMBER, 162, 133, 82, 25, hwnd, (HMENU)ID_EDIT_AGE, hInst, NULL);
     SETF(g_hAge);
 
-    HWND lPassed = CreateWindowExW(0, L"STATIC", L"已通关数 (0~12)：",
+    HWND lPassed = CreateWindowExW(0, L"STATIC", L"已通关数 (0~8)：",
         WS_CHILD | WS_VISIBLE, 254, 136, 128, 22, hwnd, NULL, hInst, NULL);
     SETF(lPassed);
     g_hPassed = CreateWindowExW(0, L"COMBOBOX", L"",
         WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
         384, 133, 62, 220, hwnd, (HMENU)ID_COMBO_PASSED, hInst, NULL);
     SETF(g_hPassed);
-    for (int i = 0; i <= 12; i++) {
+    for (int i = 0; i <= 8; i++) {
         wchar_t item[16];
         _snwprintf(item, 16, L"%d", i);
         SendMessageW(g_hPassed, CB_ADDSTRING, 0, (LPARAM)item);
     }
 
-    HWND lStory = CreateWindowExW(0, L"STATIC", L"当前故事 (0 ~ 11)：",
+    HWND lStory = CreateWindowExW(0, L"STATIC", L"当前故事序号：",
         WS_CHILD | WS_VISIBLE, 30, 172, 130, 22, hwnd, NULL, hInst, NULL);
     SETF(lStory);
     g_hStory = CreateWindowExW(0, L"COMBOBOX", L"",
         WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
         162, 169, 82, 220, hwnd, (HMENU)ID_COMBO_STORY, hInst, NULL);
     SETF(g_hStory);
-    for (int i = 0; i <= 11; i++) {
+    for (int i = 0; i <= 3; i++) {
         wchar_t item[24];
-        _snwprintf(item, 24, L"第 %d 关", i);
+        _snwprintf(item, 24, (i == 0) ? L"故事 0 (默认)" : L"故事 %d", i);
         SendMessageW(g_hStory, CB_ADDSTRING, 0, (LPARAM)item);
     }
 
